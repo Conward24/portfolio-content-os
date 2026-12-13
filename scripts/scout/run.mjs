@@ -8,6 +8,8 @@
 //   node scripts/scout/run.mjs --dry      collect + score, print, write nothing
 //   node scripts/scout/run.mjs --inbox    shared links only (no watch-list spend)
 //   node scripts/scout/run.mjs --limit 2  analyse at most 2 posts
+//   node scripts/scout/run.mjs --topic "solo travel, budget travel" [--lane henway]
+//                                         search those topics now: no inbox, no watch list
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +25,7 @@ const req = createRequire(path.join(SCOUT_HOME, 'package.json'));
 const load = name => import(pathToFileURL(req.resolve(name, { paths: [SCOUT_HOME, process.cwd()] })).href);
 const { Redis } = await load('@upstash/redis');
 const { put } = await load('@vercel/blob');
-const { collectWatched, resolveShared, tmpClean } = await import('./collect.mjs');
+const { collectWatched, collectTopic, resolveShared, tmpClean } = await import('./collect.mjs');
 const { loadHistory, saveHistory, recordPosts, scorePost, pick } = await import('./score.mjs');
 const { readMedia } = await import('./media.mjs');
 const { analyzePost } = await import('./analyze.mjs');
@@ -35,6 +37,8 @@ const args = process.argv.slice(2);
 const DRY = args.includes('--dry');
 const INBOX_ONLY = args.includes('--inbox');
 const LIMIT = args.includes('--limit') ? Number(args[args.indexOf('--limit') + 1]) : Infinity;
+const TOPICS = args.includes('--topic') ? String(args[args.indexOf('--topic') + 1] || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 8) : [];
+const TOPIC_LANE = args.includes('--lane') ? args[args.indexOf('--lane') + 1] : null;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(fs.readFileSync(path.join(here, '../../scout/config.json'), 'utf8'));
@@ -75,6 +79,38 @@ async function main() {
   const history = (globalThis.__scoutHistory = loadHistory());
   const budget = { spent: 0, max: config.budget.apifyMaxUsdPerDay, perRun: config.budget.apifyMaxUsdPerActorRun };
   const sources = { apify: apifyReady() };
+
+  // A topic search: only what was asked, nothing from the inbox or the watch list.
+  if (TOPICS.length) {
+    const lane = config.lanes[TOPIC_LANE] ? TOPIC_LANE : config.activeLanes[0];
+    budget.max = config.budget.topicMaxUsd || 1;
+    log.info(`topic search (${lane}): ${TOPICS.join(' | ')}`);
+    const found = await collectTopic(TOPICS, lane, config, budget, log);
+    log.info(`collected ${found.length} posts, apify spend $${budget.spent.toFixed(2)}`);
+    recordPosts(history, found);
+    const seenT = new Set(), scoredT = [];
+    for (const p of found) {
+      if (seenT.has(p.id) || history.analyzed[p.id]) continue;
+      seenT.add(p.id);
+      const s = scorePost(history, p, config);
+      if (s.keep) scoredT.push({ p, s });
+    }
+    scoredT.sort((a, b) => (b.s.rank || 0) - (a.s.rank || 0));
+    // Not one creator or one topic taking every card.
+    const perHandle = {}, perTopic = {}, cap = Math.min(LIMIT, config.score.maxCardsPerTopicRun || 8);
+    const chosenT = [];
+    for (const x of scoredT) {
+      if (chosenT.length >= cap) break;
+      if ((perHandle[x.p.handle] || 0) >= 1 || (perTopic[x.p.topic] || 0) >= Math.ceil(cap / Math.min(TOPICS.length, cap)) + 1) continue;
+      perHandle[x.p.handle] = 1; perTopic[x.p.topic] = (perTopic[x.p.topic] || 0) + 1; chosenT.push(x);
+    }
+    log.info(`${scoredT.length} outliers on these topics, analysing ${chosenT.length}`);
+    if (DRY) {
+      for (const { p, s } of chosenT) console.log(`  ${p.platform} ${p.kind} @${p.handle} [${p.topic}] ${s.reason}  ${p.url}`);
+      return { startedAt, made: 0 };
+    }
+    return { ...(await makeCards(chosenT, history, {})), startedAt, apifyUsd: budget.spent, sources };
+  }
 
   // 1. Shared links: what he pasted into /scout or sent from the share sheet.
   // Nothing else is read: Michael ruled out reading his Messages (2026-10-29).
@@ -118,7 +154,11 @@ async function main() {
     return { startedAt, made: 0 };
   }
 
-  // 4. Break each one down and write the card.
+  return { ...(await makeCards(chosen, history, autoWatch)), startedAt, apifyUsd: budget.spent, sources };
+}
+
+// 4. Break each one down and write the card.
+async function makeCards(chosen, history, autoWatch) {
   const taste = await tasteNotes().catch(() => '');
   let made = 0, claudeIn = 0, claudeOut = 0;
   for (const { p, s } of chosen) {
@@ -151,6 +191,7 @@ async function main() {
         metrics: { views: p.views, likes: p.likes, comments: p.comments, shares: p.shares, saves: p.saves },
         durationSec: media.duration ? Math.round(media.duration) : null, cuts: media.cuts, music: p.music,
         lane: p.lane, source: p.source, sourceDetail: p.sourceDetail, shared: p.source === 'shared' ? p.sourceDetail : null,
+        topic: p.topic || null,   // set when a topic search found it
         why: { reason: s.reason, multiple: s.multiple, basis: s.basis || null },
         transcript: media.transcript ? media.transcript.slice(0, 3000) : null,
         cover, frames, slides,
@@ -184,7 +225,7 @@ async function main() {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }
-  return { startedAt, made, claudeIn, claudeOut, apifyUsd: budget.spent, sources };
+  return { made, claudeIn, claudeOut };
 }
 
 let result = {};
