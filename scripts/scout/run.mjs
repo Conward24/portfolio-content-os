@@ -166,7 +166,9 @@ async function makeCards(chosen, history, autoWatch) {
     try {
       const media = await readMedia(p, dir);
       if (!media.frames.length && !media.slides.length && !media.cover) throw new Error(`no media readable (${media.notes.join('; ')})`);
-      const { analysis, usage } = await analyzePost(p, s, media, taste, config.activeLanes);
+      // a topic run in a lane that isn't in the weekly rotation (travel) is scored for that lane too
+      const laneSet = [...new Set([...config.activeLanes, ...(p.lane && (config.topicLanes || []).includes(p.lane) ? [p.lane] : [])])];
+      const { analysis, usage } = await analyzePost(p, s, media, taste, laneSet);
       claudeIn += usage?.input_tokens || 0; claudeOut += usage?.output_tokens || 0;
 
       const slug = p.id.replace(/[^a-z0-9]/gi, '-');
@@ -184,7 +186,7 @@ async function makeCards(chosen, history, autoWatch) {
           if (f && Number(f.score) > FACELESS_FIT_CAP) { f.score = FACELESS_FIT_CAP; f.why = `${f.why || ''} (Capped at ${FACELESS_FIT_CAP}: no one on camera, and faceless posts hold 1-4s on his accounts.)`.trim(); }
         }
       }
-      const fits = config.activeLanes.map(l => Number(analysis.fit?.[l]?.score) || 0);
+      const fits = laneSet.map(l => Number(analysis.fit?.[l]?.score) || 0);
       const card = {
         id: p.id, platform: p.platform, url: p.url, handle: p.handle, followers: p.followers, kind: p.kind,
         caption: (p.caption || '').slice(0, 1200), postedAt: p.postedAt,

@@ -104,6 +104,18 @@
           "market research tips"
         ]
       }
+    },
+    "travel": {
+      "about": "Michael's own travel footage: solo trips he took (Lisbon and Porto first, more places later), posted as travel content that stands on its own, with a light end card for Henway's trip planner app, Fly the Coop (live, free to price a trip). Audience: people planning a trip, solo and budget travelers, people who save travel videos. Searched on demand only (--topic ... --lane travel); no weekly list.",
+      "instagram": {
+        "accounts": [],
+        "hashtags": []
+      },
+      "tiktok": {
+        "accounts": [],
+        "hashtags": [],
+        "searches": []
+      }
     }
   },
   "collect": {
@@ -129,5 +141,8 @@
   "budget": {
     "apifyMaxUsdPerActorRun": 0.5,
     "apifyMaxUsdPerDay": 1.2
-  }
+  },
+  "topicLanes": [
+    "travel"
+  ]
 }
