@@ -173,6 +173,44 @@ export async function collectWatched(config, autoWatch, budget, log) {
   return posts.filter(p => p.handle && p.id);
 }
 
+// A topic search, on demand (2026-12-13, Michael: "it should be able to search anything related to
+// the content i have and tell me whats trending around it"). The same actors as discovery, pointed at
+// whatever was asked: each topic is a TikTok search, and its words run together are a hashtag on both.
+export const topicTag = t => String(t).toLowerCase().replace(/[^a-z0-9]/g, '');
+export async function collectTopic(topics, lane, config, budget, log) {
+  const posts = [];
+  const n = config.collect.topicPostsPerRun || 20;
+  const tags = [...new Set(topics.map(topicTag).filter(t => t.length >= 3))];
+  const byTag = Object.fromEntries(topics.map(t => [topicTag(t), t]));
+  if (!apifyReady()) { log.error('a topic search needs APIFY_TOKEN'); return posts; }
+  const jobs = [
+    { what: 'tt topic', actor: TT_ACTOR, norm: fromTikTok, input: {
+      hashtags: tags, searchQueries: topics, searchSection: '/video', resultsPerPage: n,
+      shouldDownloadSlideshowImages: true, shouldDownloadVideos: false, shouldDownloadCovers: false } },
+    { what: 'ig topic reels', actor: IG_TAG_ACTOR, norm: fromInstagram, input: { hashtags: tags, resultsType: 'reels', resultsLimit: n } },
+  ];
+  for (const job of jobs) {
+    if (budget.spent >= budget.max) { log.error(`budget reached ($${budget.spent.toFixed(2)}), skipped ${job.what}`); continue; }
+    try {
+      const { items, usd, status } = await runActor(job.actor, job.input, { maxUsd: Math.min(budget.perRun, budget.max - budget.spent) });
+      budget.spent += usd;
+      let k = 0;
+      for (const it of items) {
+        if (it.error || it.errorCode) continue;
+        const has = (it.hashtags || []).map(h => String(h.name || h).toLowerCase());
+        const tag = tags.find(t => has.includes(t));
+        const topic = it.searchQuery || byTag[tag] || byTag[topicTag(it.input || '')] || topics[0];
+        posts.push(job.norm(it, { lane, source: it.searchQuery ? 'search' : 'hashtag', sourceDetail: String(topic).slice(0, 80), topic: String(topic).slice(0, 80) }));
+        k++;
+      }
+      log.info(`${job.what}: ${k} posts, $${usd.toFixed(3)} (${status})`);
+    } catch (e) {
+      log.error(`${job.what}: ${e.message}`);
+    }
+  }
+  return posts.filter(p => p.handle && p.id);
+}
+
 // Links people sent: the app's paste box / share-sheet inbox.
 export async function resolveShared(links, budget, log) {
   const out = [];
