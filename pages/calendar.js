@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
+import LinkedText from '../components/LinkedText';
 import { BRANDS, SENTIMENT_TYPES, labelColors } from '../lib/constants';
 
 /** Small "🎥 camera" marker for posts he has to film (post.kind === 'camera'). */
@@ -273,7 +274,7 @@ export default function Calendar() {
               <DetailBlock label="Your comment (@conward2)" text={selected.personalComment}
                 onCopy={() => copyField('personalComment', selected.personalComment)} copied={copied === 'personalComment'} />
             )}
-            {selected.notes && <DetailBlock label="Notes" text={selected.notes} />}
+            {selected.notes && <DetailBlock label="Notes" text={<LinkedText text={selected.notes} />} />}
             {Array.isArray(selected.assets) && selected.assets.length > 0 && (
               <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 10 }}>
                 Assets: {selected.assets.join(', ')}

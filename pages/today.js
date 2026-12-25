@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
+import LinkedText from '../components/LinkedText';
 import { BRANDS, labelColors } from '../lib/constants';
 
 // Phone posting screen. One job: standing in a queue, know what to post,
@@ -430,7 +431,7 @@ export default function Today() {
                         {p.notes && (
                           <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text2)', whiteSpace: 'pre-line' }}>
                             <span style={{ fontWeight: 700, color: 'var(--text3)', letterSpacing: '.06em', fontSize: 10.5 }}>NOTES · </span>
-                            {p.notes}
+                            <LinkedText text={p.notes} />
                           </div>
                         )}
 
